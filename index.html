@@ -1006,6 +1006,17 @@ function ventasFilteredList(){
   return list;
 }
 
+function ventasFilteredPagadasList(){
+  let list = ventasData.filter(v => v.estado === 'PAGADA');
+  if (ventasSelectedMonths.size > 0) {
+    list = list.filter(v => ventasSelectedMonths.has(v.fechaPagoKey));
+  }
+  if (ventasSelectedEmisores.size > 0) {
+    list = list.filter(v => ventasSelectedEmisores.has(v.emisor));
+  }
+  return list;
+}
+
 function ventasMonthsLabel(){
   if (ventasSelectedMonths.size === 0) return 'Todos los meses';
   return Array.from(ventasSelectedMonths).sort().map(ventasMonthLabel).join(', ');
@@ -1013,9 +1024,11 @@ function ventasMonthsLabel(){
 
 function renderVentasSummary(){
   const list = ventasFilteredList();
-  const totalPagado = list.filter(v => v.estado === 'PAGADA').reduce((s, v) => s + (v.valor || 0), 0);
+  const pagadasList = ventasFilteredPagadasList();
+  const totalEmitidas = list.reduce((s, v) => s + (v.valor || 0), 0);
+  const totalPagado = pagadasList.reduce((s, v) => s + (v.valor || 0), 0);
   const totalPendiente = list.filter(v => v.estado === 'PENDIENTE').reduce((s, v) => s + (v.valor || 0), 0);
-  document.getElementById('ventasEmitidasTotal').textContent = fmt(totalPagado + totalPendiente);
+  document.getElementById('ventasEmitidasTotal').textContent = fmt(totalEmitidas);
   document.getElementById('ventasPagadoTotal').textContent = fmt(totalPagado);
   document.getElementById('ventasPendienteTotal').textContent = fmt(totalPendiente);
   renderVentasChart(list);
@@ -1146,7 +1159,9 @@ function renderVentasList(list, title){
 function openVentasDetail(estado){
   const list = estado === 'TODAS'
     ? ventasFilteredList()
-    : ventasFilteredList().filter(v => v.estado === estado);
+    : estado === 'PAGADA'
+      ? ventasFilteredPagadasList()
+      : ventasFilteredList().filter(v => v.estado === estado);
   const label = estado === 'TODAS' ? 'Emitidas' : (estado === 'PAGADA' ? 'Pagadas' : 'Pendientes');
   const title = label + ' · ' + ventasMonthsLabel();
   renderVentasList(list, title);
