@@ -262,6 +262,8 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
           <option value="SERVICIOS">SERVICIOS</option>
           <option value="IMPUESTOS">IMPUESTOS</option>
           <option value="VIATICOS">VIATICOS</option>
+          <option value="REEMBOLSOS">REEMBOLSOS</option>
+          <option value="COTIZACIONES">COTIZACIONES</option>
         </select>
       </div>
 
@@ -479,10 +481,11 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
 // ============ CONFIG ============
 const PASSWORD = 'Raot7012';
 const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxzLO-YHXJENgrJ5mb7FeL_cotofCtqmOWrmn_88BvNv4HkH_9j5PdkBy8suzgXa0qZ/exec';
-const CATEGORIAS = ['ARRIENDO','SUELDOS','SERVICIOS','IMPUESTOS','VIATICOS','SIN CATEGORIA'];
+const CATEGORIAS = ['ARRIENDO','SUELDOS','SERVICIOS','IMPUESTOS','VIATICOS','REEMBOLSOS','COTIZACIONES','GASTO CLIENTE','SIN CATEGORIA'];
 const COLORS = {
   'ARRIENDO':'#eab308','SUELDOS':'#3b82f6','SERVICIOS':'#22c55e',
-  'IMPUESTOS':'#ef4444','VIATICOS':'#a855f7','SIN CATEGORIA':'#64748b'
+  'IMPUESTOS':'#ef4444','VIATICOS':'#a855f7','REEMBOLSOS':'#06b6d4',
+  'COTIZACIONES':'#f97316','GASTO CLIENTE':'#ec4899','SIN CATEGORIA':'#64748b'
 };
 
 // ============ STATE ============
