@@ -336,6 +336,12 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
         </button>
       </div>
 
+      <button type="button" class="client-row" style="margin-bottom:16px;border-left:3px solid var(--red)" onclick="openPendientesScreen()">
+        <div><div class="name">Pendientes de pago por cliente</div>
+        <div class="count" id="statPendCount">Todos los períodos</div></div>
+        <div class="amt" style="color:var(--red)" id="statPend">$0</div>
+      </button>
+
       <div class="chart-card">
         <h3 id="chartTitle">Gastos oficina por categoría</h3>
         <div class="toggle" style="margin-bottom:16px" id="tScope">
@@ -357,7 +363,7 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
   <div id="clientsScreen" class="hidden">
     <div class="header">
       <button class="back" onclick="closeSubScreen('clientsScreen')">← Volver</button>
-      <h1>Clientes</h1>
+      <h1 id="clientsTitle">Clientes</h1>
       <div style="width:60px"></div>
     </div>
     <div id="clientsList"></div>
@@ -546,11 +552,13 @@ function showHome(){
 // ============ NAVIGATION ============
 const ALL_SCREENS = ['home', 'new', 'dash', 'clients', 'detail', 'reembolsos', 'reembancoResumen', 'reemboRecord', 'ventas'];
 let detailReturnTo = 'dash';
+let clientsMode = 'mes'; // 'mes' | 'pend'
 let selectedBanco = null;
 let reembolsosBancoData = [];
 let currentReembolsoList = [];
 let ventasData = [];
 let ventasSelectedMonths = new Set();
+let ventasYearMode = false; // true = filtra por todo el año en curso
 let ventasSelectedEmisores = new Set();
 let currentVentasList = [];
 
@@ -576,12 +584,14 @@ function openSubScreen(id, returnTo){
 }
 function closeSubScreen(id){
   if (id === 'detailScreen') {
+    if (detailReturnTo === 'clients' && clientsMode === 'pend') { openPendientesScreen(); return; }
     showOnly(detailReturnTo);
   } else if (id === 'reembancoResumenScreen') {
     showOnly('reembolsos');
   } else if (id === 'reemboRecordScreen') {
     showOnly('detail');
   } else {
+    if (id === 'clientsScreen') updateStats();
     showOnly('dash');
   }
 }
@@ -924,6 +934,7 @@ function loadVentas(){
     }
     ventasData = data.ventas || [];
     ventasSelectedMonths = new Set();
+    ventasYearMode = false;
     ventasSelectedEmisores = new Set();
     document.getElementById('ventasLoading').classList.add('hidden');
     document.getElementById('ventasContent').classList.remove('hidden');
@@ -976,8 +987,10 @@ function renderVentasEmisorChips(){
 function renderVentasChips(){
   const keys = Array.from(new Set(ventasData.map(v => v.fechaEmisionKey).filter(Boolean))).sort().reverse();
   const cont = document.getElementById('ventasMonthChips');
-  const allActive = ventasSelectedMonths.size === 0;
+  const allActive = ventasSelectedMonths.size === 0 && !ventasYearMode;
+  const yr = String(new Date().getFullYear());
   let html = '<button class="chip ' + (allActive ? 'active' : '') + '" data-k="__ALL__">TODOS</button>';
+  html += '<button class="chip ' + (ventasYearMode ? 'active' : '') + '" data-k="__YEAR__">AÑO ' + yr + '</button>';
   html += keys.map(k =>
     '<button class="chip ' + (ventasSelectedMonths.has(k) ? 'active' : '') + '" data-k="' + k + '">' +
     ventasMonthLabel(k) + '</button>'
@@ -988,7 +1001,12 @@ function renderVentasChips(){
       const k = c.dataset.k;
       if (k === '__ALL__') {
         ventasSelectedMonths = new Set();
+        ventasYearMode = false;
+      } else if (k === '__YEAR__') {
+        ventasSelectedMonths = new Set();
+        ventasYearMode = true;
       } else {
+        ventasYearMode = false;
         if (ventasSelectedMonths.has(k)) ventasSelectedMonths.delete(k);
         else ventasSelectedMonths.add(k);
       }
@@ -1001,7 +1019,10 @@ function renderVentasChips(){
 
 function ventasFilteredList(){
   let list = ventasData;
-  if (ventasSelectedMonths.size > 0) {
+  if (ventasYearMode) {
+    const yr = new Date().getFullYear() + '-';
+    list = list.filter(v => (v.fechaEmisionKey || '').startsWith(yr));
+  } else if (ventasSelectedMonths.size > 0) {
     list = list.filter(v => ventasSelectedMonths.has(v.fechaEmisionKey));
   }
   if (ventasSelectedEmisores.size > 0) {
@@ -1012,7 +1033,10 @@ function ventasFilteredList(){
 
 function ventasFilteredPagadasList(){
   let list = ventasData.filter(v => v.estado === 'PAGADA');
-  if (ventasSelectedMonths.size > 0) {
+  if (ventasYearMode) {
+    const yr = new Date().getFullYear() + '-';
+    list = list.filter(v => (v.fechaPagoKey || '').startsWith(yr));
+  } else if (ventasSelectedMonths.size > 0) {
     list = list.filter(v => ventasSelectedMonths.has(v.fechaPagoKey));
   }
   if (ventasSelectedEmisores.size > 0) {
@@ -1022,6 +1046,7 @@ function ventasFilteredPagadasList(){
 }
 
 function ventasMonthsLabel(){
+  if (ventasYearMode) return 'Año ' + new Date().getFullYear();
   if (ventasSelectedMonths.size === 0) return 'Todos los meses';
   return Array.from(ventasSelectedMonths).sort().map(ventasMonthLabel).join(', ');
 }
@@ -1252,10 +1277,12 @@ function renderMonthChips(){
   }
   // Default: mes anterior (índice 1)
   if (!selectedMonth) selectedMonth = months[1].key;
-  chips.innerHTML = months.map(m =>
-    '<button class="chip ' + (m.key === selectedMonth ? 'active' : '') +
-    '" data-k="' + m.key + '">' + m.label + '</button>'
-  ).join('');
+  chips.innerHTML =
+    '<button class="chip ' + (selectedMonth === '__ALL__' ? 'active' : '') + '" data-k="__ALL__">TODOS</button>' +
+    months.map(m =>
+      '<button class="chip ' + (m.key === selectedMonth ? 'active' : '') +
+      '" data-k="' + m.key + '">' + m.label + '</button>'
+    ).join('');
   chips.querySelectorAll('.chip').forEach(c => {
     c.onclick = () => {
       selectedMonth = c.dataset.k;
@@ -1269,7 +1296,7 @@ function renderMonthChips(){
 
 function expensesOfMonth(monthKey, scopeFilter){
   return expenses.filter(e => {
-    if (dmyToKey(e.fecha) !== monthKey) return false;
+    if (monthKey !== '__ALL__' && dmyToKey(e.fecha) !== monthKey) return false;
     if (scopeFilter === 'OFICINA') return (e.cliente || '').toUpperCase() === 'OFICINA';
     if (scopeFilter === 'CLIENTE') return (e.cliente || '').toUpperCase() !== 'OFICINA';
     return true;
@@ -1281,6 +1308,59 @@ function updateStats(){
   const cl = expensesOfMonth(selectedMonth, 'CLIENTE').reduce((s, e) => s + (e.valor || 0), 0);
   document.getElementById('statOf').textContent = fmt(of);
   document.getElementById('statCl').textContent = fmt(cl);
+  const pend = pendientesPorCliente();
+  const totPend = pend.reduce((s, x) => s + x[1].total, 0);
+  document.getElementById('statPend').textContent = fmt(totPend);
+  document.getElementById('statPendCount').textContent =
+    pend.length + ' cliente' + (pend.length === 1 ? '' : 's') + ' · todos los períodos';
+}
+
+function esPendiente(e){
+  return (e.pagado || '').toUpperCase() !== 'SI' && (e.cliente || '').toUpperCase() !== 'OFICINA';
+}
+
+function pendientesPorCliente(){
+  const byClient = {};
+  expenses.filter(esPendiente).forEach(e => {
+    const c = (e.cliente || '').toUpperCase();
+    if (!byClient[c]) byClient[c] = { total: 0, count: 0 };
+    byClient[c].total += (e.valor || 0);
+    byClient[c].count += 1;
+  });
+  return Object.entries(byClient).sort((a, b) => b[1].total - a[1].total);
+}
+
+function openPendientesScreen(){
+  clientsMode = 'pend';
+  const entries = pendientesPorCliente();
+  document.getElementById('clientsTitle').textContent = 'Pendientes de pago';
+  const cont = document.getElementById('clientsList');
+  if (entries.length === 0) {
+    cont.innerHTML = '<div class="empty">No hay gastos pendientes de pago</div>';
+  } else {
+    const tot = entries.reduce((s, x) => s + x[1].total, 0);
+    cont.innerHTML =
+      '<div class="detail-summary">' +
+        '<div class="box"><div class="l">Total pendiente</div><div class="v" style="color:var(--red)">' + fmt(tot) + '</div></div>' +
+        '<div class="box"><div class="l">Clientes</div><div class="v">' + entries.length + '</div></div>' +
+      '</div>' +
+      entries.map(([name, d]) =>
+        '<button type="button" class="client-row" onclick="openClientPendientes(\'' +
+          name.replace(/'/g, "\\'") + '\')">' +
+          '<div><div class="name">' + escapeHtml(name) + '</div>' +
+          '<div class="count">' + d.count + ' gasto' + (d.count === 1 ? '' : 's') + ' pendiente' + (d.count === 1 ? '' : 's') + '</div></div>' +
+          '<div class="amt" style="color:var(--red)">' + fmt(d.total) + '</div>' +
+        '</button>'
+      ).join('');
+  }
+  showOnly('clients');
+}
+
+function openClientPendientes(clientName){
+  currentDetailRenderer = () => openClientPendientes(clientName);
+  const list = expenses.filter(e => esPendiente(e) && (e.cliente || '').toUpperCase() === clientName.toUpperCase());
+  renderDetailList(list, { title: clientName + ' · Pendientes', showPending: true });
+  openSubScreen('detailScreen', 'clients');
 }
 
 function renderChart(){
@@ -1289,7 +1369,7 @@ function renderChart(){
     'Gastos ' + (scope === 'OFICINA' ? 'oficina' : 'de clientes') + ' por categoría';
   const wrap = document.getElementById('chartWrap');
   if (list.length === 0) {
-    wrap.innerHTML = '<div class="empty">Sin gastos en este mes</div>';
+    wrap.innerHTML = '<div class="empty">Sin gastos en ' + (selectedMonth === '__ALL__' ? 'el período' : 'este mes') + '</div>';
     return;
   }
   const byCat = {};
@@ -1423,6 +1503,7 @@ function openClientDetail(clientName, origin){
 }
 
 function monthLabel(key){
+  if (key === '__ALL__') return 'todos los meses';
   const p = (key || '').split('-');
   if (p.length !== 2) return key || '';
   const d = new Date(parseInt(p[0]), parseInt(p[1]) - 1, 1);
@@ -1430,6 +1511,8 @@ function monthLabel(key){
 }
 
 function openClientsScreen(){
+  clientsMode = 'mes';
+  document.getElementById('clientsTitle').textContent = 'Clientes';
   const list = expensesOfMonth(selectedMonth, 'CLIENTE');
   const byClient = {};
   list.forEach(e => {
