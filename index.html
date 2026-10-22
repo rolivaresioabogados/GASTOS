@@ -336,7 +336,7 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
         </button>
       </div>
 
-      <button type="button" class="client-row" style="margin-bottom:16px;border-left:3px solid var(--red)" onclick="openPendientesScreen()">
+      <button type="button" class="client-row" style="margin-bottom:16px;border-left:3px solid var(--red)" onclick="pendQuery='';openPendientesScreen()">
         <div><div class="name">Pendientes de pago por cliente</div>
         <div class="count" id="statPendCount">Todos los períodos</div></div>
         <div class="amt" style="color:var(--red)" id="statPend">$0</div>
@@ -1330,6 +1330,8 @@ function pendientesPorCliente(){
   return Object.entries(byClient).sort((a, b) => b[1].total - a[1].total);
 }
 
+let pendQuery = '';
+
 function openPendientesScreen(){
   clientsMode = 'pend';
   const entries = pendientesPorCliente();
@@ -1344,16 +1346,34 @@ function openPendientesScreen(){
         '<div class="box"><div class="l">Total pendiente</div><div class="v" style="color:var(--red)">' + fmt(tot) + '</div></div>' +
         '<div class="box"><div class="l">Clientes</div><div class="v">' + entries.length + '</div></div>' +
       '</div>' +
-      entries.map(([name, d]) =>
-        '<button type="button" class="client-row" onclick="openClientPendientes(\'' +
-          name.replace(/'/g, "\\'") + '\')">' +
-          '<div><div class="name">' + escapeHtml(name) + '</div>' +
-          '<div class="count">' + d.count + ' gasto' + (d.count === 1 ? '' : 's') + ' pendiente' + (d.count === 1 ? '' : 's') + '</div></div>' +
-          '<div class="amt" style="color:var(--red)">' + fmt(d.total) + '</div>' +
-        '</button>'
-      ).join('');
+      '<div class="search-card" style="margin-bottom:12px;padding:12px">' +
+        '<input type="text" id="pendSearch" placeholder="Buscar cliente..." autocomplete="off">' +
+      '</div>' +
+      '<div id="pendList"></div>';
+    const inp = document.getElementById('pendSearch');
+    inp.value = pendQuery;
+    inp.oninput = () => { pendQuery = inp.value; renderPendList(entries); };
+    renderPendList(entries);
   }
   showOnly('clients');
+}
+
+function renderPendList(entries){
+  const q = pendQuery.trim().toUpperCase();
+  const list = q ? entries.filter(([name]) => name.includes(q)) : entries;
+  const cont = document.getElementById('pendList');
+  if (list.length === 0) {
+    cont.innerHTML = '<div class="empty" style="padding:20px 0">Sin resultados</div>';
+    return;
+  }
+  cont.innerHTML = list.map(([name, d]) =>
+    '<button type="button" class="client-row" onclick="openClientPendientes(\'' +
+      name.replace(/'/g, "\\'") + '\')">' +
+      '<div><div class="name">' + escapeHtml(name) + '</div>' +
+      '<div class="count">' + d.count + ' gasto' + (d.count === 1 ? '' : 's') + ' pendiente' + (d.count === 1 ? '' : 's') + '</div></div>' +
+      '<div class="amt" style="color:var(--red)">' + fmt(d.total) + '</div>' +
+    '</button>'
+  ).join('');
 }
 
 function openClientPendientes(clientName){
