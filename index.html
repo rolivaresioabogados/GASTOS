@@ -1279,6 +1279,7 @@ function renderMonthChips(){
   if (!selectedMonth) selectedMonth = months[1].key;
   chips.innerHTML =
     '<button class="chip ' + (selectedMonth === '__ALL__' ? 'active' : '') + '" data-k="__ALL__">TODOS</button>' +
+    '<button class="chip ' + (selectedMonth === '__YEAR__' ? 'active' : '') + '" data-k="__YEAR__">AÑO ' + now.getFullYear() + '</button>' +
     months.map(m =>
       '<button class="chip ' + (m.key === selectedMonth ? 'active' : '') +
       '" data-k="' + m.key + '">' + m.label + '</button>'
@@ -1296,7 +1297,9 @@ function renderMonthChips(){
 
 function expensesOfMonth(monthKey, scopeFilter){
   return expenses.filter(e => {
-    if (monthKey !== '__ALL__' && dmyToKey(e.fecha) !== monthKey) return false;
+    if (monthKey === '__YEAR__') {
+      if (!(dmyToKey(e.fecha) || '').startsWith(new Date().getFullYear() + '-')) return false;
+    } else if (monthKey !== '__ALL__' && dmyToKey(e.fecha) !== monthKey) return false;
     if (scopeFilter === 'OFICINA') return (e.cliente || '').toUpperCase() === 'OFICINA';
     if (scopeFilter === 'CLIENTE') return (e.cliente || '').toUpperCase() !== 'OFICINA';
     return true;
@@ -1389,7 +1392,7 @@ function renderChart(){
     'Gastos ' + (scope === 'OFICINA' ? 'oficina' : 'de clientes') + ' por categoría';
   const wrap = document.getElementById('chartWrap');
   if (list.length === 0) {
-    wrap.innerHTML = '<div class="empty">Sin gastos en ' + (selectedMonth === '__ALL__' ? 'el período' : 'este mes') + '</div>';
+    wrap.innerHTML = '<div class="empty">Sin gastos en ' + (selectedMonth === '__ALL__' || selectedMonth === '__YEAR__' ? 'el período' : 'este mes') + '</div>';
     return;
   }
   const byCat = {};
@@ -1524,6 +1527,7 @@ function openClientDetail(clientName, origin){
 
 function monthLabel(key){
   if (key === '__ALL__') return 'todos los meses';
+  if (key === '__YEAR__') return 'año ' + new Date().getFullYear();
   const p = (key || '').split('-');
   if (p.length !== 2) return key || '';
   const d = new Date(parseInt(p[0]), parseInt(p[1]) - 1, 1);
