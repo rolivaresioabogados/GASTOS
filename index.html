@@ -377,6 +377,7 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
       <div style="width:60px"></div>
     </div>
     <div id="detailSummary"></div>
+    <div class="chips" id="detailChips"></div>
     <div id="detailList"></div>
   </div>
 
@@ -612,6 +613,7 @@ function goto(where){
 
 function openSubScreen(id, returnTo){
   if (id === 'detailScreen') detailReturnTo = returnTo || 'dash';
+  if (id === 'detailScreen' && detailReturnTo !== 'ventas') document.getElementById('detailChips').innerHTML = '';
   showOnly(id.replace('Screen', ''));
 }
 function closeSubScreen(id){
@@ -1182,6 +1184,7 @@ function renderVentasChart(list){
 }
 
 function renderVentasList(list, title){
+  document.getElementById('detailChips').innerHTML = '';
   currentVentasList = list.slice().sort((a, b) => {
     const da = dmyToDate(a.fechaEmision), db = dmyToDate(b.fechaEmision);
     if (!da) return 1; if (!db) return -1;
@@ -1226,7 +1229,25 @@ function openVentasDetail(estado){
   const label = estado === 'TODAS' ? 'Emitidas' : (estado === 'PAGADA' ? 'Pagadas' : 'Pendientes');
   const title = label + ' · ' + ventasMonthsLabel();
   renderVentasList(list, title);
+  if (estado === 'PENDIENTE') renderPendClienteChips(list, title, null);
   openSubScreen('detailScreen', 'ventas');
+}
+
+// Chips de cliente dentro de Pendientes (selección única, TODOS = sin filtro)
+function renderPendClienteChips(base, title, sel){
+  const clientesP = Array.from(new Set(base.map(v => v.cliente || 'SIN CLIENTE'))).sort();
+  const cont = document.getElementById('detailChips');
+  cont.innerHTML = '<button class="chip ' + (sel ? '' : 'active') + '" data-c="__ALL__">TODOS</button>' +
+    clientesP.map(c => '<button class="chip ' + (sel === c ? 'active' : '') + '" data-c="' +
+      c.replace(/"/g, '&quot;') + '">' + escapeHtml(c) + '</button>').join('');
+  cont.querySelectorAll('.chip').forEach(b => {
+    b.onclick = () => {
+      const c = b.dataset.c === '__ALL__' || b.dataset.c === sel ? null : b.dataset.c;
+      const list = c ? base.filter(v => (v.cliente || 'SIN CLIENTE') === c) : base;
+      renderVentasList(list, c ? 'Pendientes · ' + c : title);
+      renderPendClienteChips(base, title, c);
+    };
+  });
 }
 
 function openVentasClienteDetail(cliente){
