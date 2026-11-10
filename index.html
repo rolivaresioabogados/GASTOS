@@ -438,6 +438,38 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
     <div class="detail-list-card" id="reemboRecordList"></div>
   </div>
 
+  <!-- VENTAS: editar boleta -->
+  <div id="ventaEditScreen" class="hidden">
+    <div class="header">
+      <button class="back" onclick="showOnly('reemboRecord')">← Volver</button>
+      <h1>Editar boleta</h1>
+      <div style="width:60px"></div>
+    </div>
+    <div class="form">
+      <div class="field"><label>Cliente</label><input type="text" id="vCliente"></div>
+      <div class="field"><label>Emisor</label><input type="text" id="vEmisor"></div>
+      <div class="field"><label>Honorarios (descripción)</label><input type="text" id="vHonorarios"></div>
+      <div class="row2">
+        <div class="field"><label>Fecha emisión</label><input type="date" id="vFechaEmision"></div>
+        <div class="field"><label>N° Factura/Boleta</label><input type="text" id="vNBoleta"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Valor líquido</label><input type="text" id="vValor" inputmode="numeric"></div>
+        <div class="field"><label>Valor bruto</label><input type="text" id="vValorBruto" inputmode="numeric"></div>
+      </div>
+      <div class="field">
+        <label>Estado</label>
+        <div class="toggle si-no" id="tVentaPagada">
+          <button type="button" data-v="SI" class="si">PAGADA</button>
+          <button type="button" data-v="NO" class="no">PENDIENTE</button>
+        </div>
+      </div>
+      <div class="field" id="vFechaPagoWrap"><label>Fecha pago</label><input type="date" id="vFechaPago"></div>
+      <div class="field"><label>Abogado asesor</label><input type="text" id="vAbogado"></div>
+      <button class="btn-primary save-btn" id="ventaSaveBtn" onclick="saveVenta()">Guardar cambios</button>
+    </div>
+  </div>
+
   <!-- VENTAS -->
   <div id="ventasScreen" class="hidden">
     <div class="header">
@@ -550,7 +582,7 @@ function showHome(){
 }
 
 // ============ NAVIGATION ============
-const ALL_SCREENS = ['home', 'new', 'dash', 'clients', 'detail', 'reembolsos', 'reembancoResumen', 'reemboRecord', 'ventas'];
+const ALL_SCREENS = ['home', 'new', 'dash', 'clients', 'detail', 'reembolsos', 'reembancoResumen', 'reemboRecord', 'ventas', 'ventaEdit'];
 let detailReturnTo = 'dash';
 let clientsMode = 'mes'; // 'mes' | 'pend'
 let selectedBanco = null;
@@ -1223,8 +1255,100 @@ function openVentasRecordDetail(idx){
       '<div class="bot" style="margin-top:0"><div>' + escapeHtml(label) + '</div></div>' +
       '<div class="top"><div class="desc" style="white-space:normal">' + escapeHtml(String(val)) + '</div></div>' +
     '</div>'
-  ).join('');
+  ).join('') +
+  '<div style="padding:12px"><button class="btn-primary" onclick="openVentaEdit(' + idx + ')">✏️ Editar boleta</button></div>';
   openSubScreen('reemboRecordScreen');
+}
+
+// ============ EDITAR VENTA ============
+let editingVenta = null;
+function numStr(n){ return n ? Math.round(n).toLocaleString('es-CL') : ''; }
+function openVentaEdit(idx){
+  const v = currentVentasList[idx];
+  if (!v) return;
+  editingVenta = v;
+  document.getElementById('vCliente').value = v.cliente || '';
+  document.getElementById('vEmisor').value = v.emisor || '';
+  document.getElementById('vHonorarios').value = v.honorarios || '';
+  document.getElementById('vFechaEmision').value = dmyToISO(v.fechaEmision || '');
+  document.getElementById('vNBoleta').value = v.nBoleta || '';
+  document.getElementById('vValor').value = numStr(v.valor);
+  document.getElementById('vValorBruto').value = numStr(v.valorBruto);
+  const pagada = v.estado === 'PAGADA';
+  setupToggle('tVentaPagada', pagada ? 'SI' : 'NO', val => {
+    document.getElementById('vFechaPagoWrap').style.display = val === 'SI' ? '' : 'none';
+  });
+  document.getElementById('vFechaPago').value = pagada ? dmyToISO(v.fechaPago || '') : todayISO();
+  document.getElementById('vFechaPagoWrap').style.display = pagada ? '' : 'none';
+  document.getElementById('vAbogado').value = v.abogado || '';
+  ['vValor', 'vValorBruto'].forEach(id => {
+    const el = document.getElementById(id);
+    el.oninput = () => { const d = el.value.replace(/[^\d]/g, ''); el.value = d ? Number(d).toLocaleString('es-CL') : ''; };
+  });
+  const btn = document.getElementById('ventaSaveBtn');
+  btn.disabled = false;
+  btn.textContent = 'Guardar cambios';
+  showOnly('ventaEdit');
+}
+
+function saveVenta(){
+  const v = editingVenta;
+  if (!v) return;
+  const g = id => document.getElementById(id).value.trim();
+  const cliente = g('vCliente').toUpperCase();
+  const emisor = g('vEmisor').toUpperCase();
+  const fechaEmisionISO = g('vFechaEmision');
+  const valor = g('vValor').replace(/[^\d]/g, '');
+  const valorBruto = g('vValorBruto').replace(/[^\d]/g, '');
+  const pagada = getToggle('tVentaPagada') === 'SI';
+  const fechaPagoISO = pagada ? g('vFechaPago') : '';
+  if (!cliente) return toast('Falta el cliente', 'error');
+  if (!fechaEmisionISO) return toast('Falta la fecha de emisión', 'error');
+  if (pagada && !fechaPagoISO) return toast('Falta la fecha de pago', 'error');
+
+  const nuevo = {
+    cliente: cliente, emisor: emisor, honorarios: g('vHonorarios').toUpperCase(),
+    fechaEmision: isoToDMY(fechaEmisionISO), valor: valor, valorBruto: valorBruto,
+    nBoleta: g('vNBoleta'), fechaPago: fechaPagoISO ? isoToDMY(fechaPagoISO) : '',
+    abogado: g('vAbogado').toUpperCase()
+  };
+  const btn = document.getElementById('ventaSaveBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="loader"></span> Guardando...';
+
+  const params = new URLSearchParams(Object.assign({
+    action: 'updateVenta',
+    oCliente: v.cliente || '', oEmisor: v.emisor || '',
+    oNBoleta: v.nBoleta || '', oFechaEmision: v.fechaEmision || ''
+  }, nuevo));
+  const cb = 'cbv_' + Date.now();
+  const script = document.createElement('script');
+  const fail = msg => {
+    toast(msg || 'Error al guardar', 'error');
+    btn.disabled = false;
+    btn.textContent = 'Guardar cambios';
+  };
+  window[cb] = function(data){
+    delete window[cb];
+    script.remove();
+    if (!data || !data.ok) return fail(data && data.error ? data.error : 'Error al guardar');
+    const key = dmy => { const p = (dmy || '').split('/'); return p.length === 3 ? p[2] + '-' + p[1].padStart(2, '0') : ''; };
+    Object.assign(v, nuevo, {
+      valor: Number(valor) || 0, valorBruto: Number(valorBruto) || 0,
+      estado: nuevo.fechaPago ? 'PAGADA' : 'PENDIENTE',
+      fechaEmisionKey: key(nuevo.fechaEmision), fechaPagoKey: key(nuevo.fechaPago)
+    });
+    editingVenta = null;
+    toast('Boleta actualizada ✓', 'ok');
+    renderVentasEmisorChips();
+    renderVentasChips();
+    renderVentasSummary();
+    if (typeof renderVentasSearch === 'function') renderVentasSearch();
+    setTimeout(() => showOnly('ventas'), 600);
+  };
+  script.src = WEBAPP_URL + '?' + params.toString() + '&callback=' + cb + '&t=' + Date.now();
+  script.onerror = () => { delete window[cb]; fail('Sin conexión con el servidor'); };
+  document.head.appendChild(script);
 }
 
 function loadDashboard(){
