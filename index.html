@@ -521,6 +521,64 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
 // ============ CONFIG ============
 const PASSWORD = 'Raot7012';
 const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxzLO-YHXJENgrJ5mb7FeL_cotofCtqmOWrmn_88BvNv4HkH_9j5PdkBy8suzgXa0qZ/exec';
+
+// ============ API (GET) ============
+// fetch SIN cookies (evita rechazos por la sesión Google del teléfono/tablet),
+// reintentos y respaldo JSONP. Devuelve el objeto {ok:true,...} o lanza Error.
+async function apiFetch_(qs){
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), 45000);
+  try {
+    const r = await fetch(WEBAPP_URL + '?' + qs + '&t=' + Date.now(),
+      { credentials: 'omit', redirect: 'follow', cache: 'no-store', signal: ctrl.signal });
+    const txt = await r.text();
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const m = txt.match(/^[\w$]+\(([\s\S]*)\);?\s*$/);
+    let data;
+    try { data = JSON.parse(m ? m[1] : txt); }
+    catch(e){ throw new Error('Respuesta no válida: ' + txt.slice(0, 120)); }
+    if (!data || !data.ok) { const e = new Error((data && data.error) || 'Respuesta sin datos'); e.fromServer = true; throw e; }
+    return data;
+  } catch(e) {
+    if (e.name === 'AbortError') throw new Error('tiempo agotado');
+    throw e;
+  } finally { clearTimeout(to); }
+}
+
+function apiJsonp_(qs){
+  return new Promise((resolve, reject) => {
+    const cb = 'cbx_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+    const script = document.createElement('script');
+    const to = setTimeout(() => { cleanup(); reject(new Error('tiempo agotado (JSONP)')); }, 45000);
+    function cleanup(){ clearTimeout(to); delete window[cb]; if (script.parentNode) script.parentNode.removeChild(script); }
+    window[cb] = function(data){
+      cleanup();
+      if (!data || !data.ok) { const e = new Error((data && data.error) || 'Respuesta sin datos (JSONP)'); e.fromServer = true; reject(e); }
+      else resolve(data);
+    };
+    script.onerror = () => { cleanup(); reject(new Error('error de red (JSONP)')); };
+    script.src = WEBAPP_URL + '?' + qs + '&callback=' + cb + '&t=' + Date.now();
+    document.head.appendChild(script);
+  });
+}
+
+async function apiGet(params, intentos){
+  const qs = (params instanceof URLSearchParams ? params : new URLSearchParams(params)).toString();
+  const errores = [];
+  for (let i = 0; i < (intentos || 2); i++) {
+    try { return await apiFetch_(qs); }
+    catch(e){ if (e.fromServer) throw e; errores.push('fetch ' + (i + 1) + ': ' + e.message); }
+  }
+  try { return await apiJsonp_(qs); }
+  catch(e){ if (e.fromServer) throw e; errores.push(e.message); }
+  throw new Error(errores.join(' | '));
+}
+
+function loadErrorHtml(txt, msg, retryFn){
+  return '<div style="color:var(--red)">' + txt + '</div>' +
+    '<div style="color:var(--muted);font-size:12px;margin-top:8px;word-break:break-word">' + String(msg || '').replace(/</g, '&lt;') + '</div>' +
+    '<button class="chip active" style="margin-top:14px" onclick="' + retryFn + '()">Reintentar</button>';
+}
 const CATEGORIAS = ['ARRIENDO','SUELDOS','SERVICIOS','IMPUESTOS','VIATICOS','REEMBOLSOS','COTIZACIONES','GASTO CLIENTE','SIN CATEGORIA'];
 const COLORS = {
   'ARRIENDO':'#eab308','SUELDOS':'#3b82f6','SERVICIOS':'#22c55e',
@@ -837,30 +895,19 @@ function dmyToDate(dmy){
 }
 
 // ============ DASHBOARD ============
-function loadReembolsos(){
-  document.getElementById('reembolsosLoading').classList.remove('hidden');
+async function loadReembolsos(){
+  const loading = document.getElementById('reembolsosLoading');
+  loading.classList.remove('hidden');
+  loading.innerHTML = '<div class="spin"></div><div>Cargando reembolsos...</div>';
   document.getElementById('reembolsosContent').classList.add('hidden');
-
-  const cb = 'cbr_' + Date.now();
-  window[cb] = function(data){
-    delete window[cb];
-    document.head.removeChild(script);
-    if (!data || !data.ok) {
-      document.getElementById('reembolsosLoading').innerHTML =
-        '<div style="color:var(--red)">No se pudieron cargar los reembolsos.</div>';
-      return;
-    }
+  try {
+    const data = await apiGet({ action: 'reembolsosBanco' });
     reembolsosBancoData = data.reembolsos || [];
-    document.getElementById('reembolsosLoading').classList.add('hidden');
+    loading.classList.add('hidden');
     document.getElementById('reembolsosContent').classList.remove('hidden');
-  };
-  const script = document.createElement('script');
-  script.src = WEBAPP_URL + '?action=reembolsosBanco&callback=' + cb + '&t=' + Date.now();
-  script.onerror = () => {
-    document.getElementById('reembolsosLoading').innerHTML =
-      '<div style="color:var(--red)">No se pudieron cargar los reembolsos.</div>';
-  };
-  document.head.appendChild(script);
+  } catch(e) {
+    loading.innerHTML = loadErrorHtml('No se pudieron cargar los reembolsos.', e.message, 'loadReembolsos');
+  }
 }
 
 function openBancoResumen(banco){
@@ -953,13 +1000,6 @@ function openReemboRecordDetail(idx){
 // ============ VENTAS ============
 const VENTAS_PALETTE = ['#eab308','#3b82f6','#22c55e','#ef4444','#a855f7','#06b6d4','#f97316','#ec4899','#84cc16','#64748b'];
 
-function ventasShowError(msg){
-  document.getElementById('ventasLoading').innerHTML =
-    '<div style="color:var(--red)">No se pudieron cargar las ventas.</div>' +
-    '<div style="color:var(--muted,#94a3b8);font-size:12px;margin-top:8px;word-break:break-word">' + String(msg||'').replace(/</g,'&lt;') + '</div>' +
-    '<button class="chip active" style="margin-top:14px" onclick="loadVentas()">Reintentar</button>';
-}
-
 function ventasApply(data){
   ventasData = data.ventas || [];
   ventasSelectedMonths = new Set();
@@ -972,55 +1012,13 @@ function ventasApply(data){
   renderVentasSummary();
 }
 
-// Carga por fetch SIN cookies (evita conflictos con la sesión Google del teléfono)
-async function ventasFetch(){
-  const ctrl = new AbortController();
-  const to = setTimeout(() => ctrl.abort(), 45000);
-  try {
-    const r = await fetch(WEBAPP_URL + '?action=ventas&t=' + Date.now(),
-      { credentials: 'omit', redirect: 'follow', cache: 'no-store', signal: ctrl.signal });
-    const txt = await r.text();
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const m = txt.match(/^[\w$]+\(([\s\S]*)\);?\s*$/);
-    let data;
-    try { data = JSON.parse(m ? m[1] : txt); }
-    catch(e){ throw new Error('Respuesta no válida: ' + txt.slice(0, 120)); }
-    if (!data || !data.ok) throw new Error((data && data.error) || 'Respuesta sin datos');
-    return data;
-  } finally { clearTimeout(to); }
-}
-
-// Respaldo: método anterior (JSONP)
-function ventasJsonp(){
-  return new Promise((resolve, reject) => {
-    const cb = 'cbv_' + Date.now();
-    const script = document.createElement('script');
-    const to = setTimeout(() => { cleanup(); reject(new Error('Tiempo agotado (JSONP)')); }, 45000);
-    function cleanup(){ clearTimeout(to); delete window[cb]; if (script.parentNode) script.parentNode.removeChild(script); }
-    window[cb] = function(data){
-      cleanup();
-      if (!data || !data.ok) reject(new Error((data && data.error) || 'Respuesta sin datos (JSONP)'));
-      else resolve(data);
-    };
-    script.onerror = () => { cleanup(); reject(new Error('Error de red (JSONP)')); };
-    script.src = WEBAPP_URL + '?action=ventas&callback=' + cb + '&t=' + Date.now();
-    document.head.appendChild(script);
-  });
-}
-
 async function loadVentas(){
   const loading = document.getElementById('ventasLoading');
   loading.classList.remove('hidden');
   loading.innerHTML = '<div class="spin"></div><div>Cargando ventas...</div>';
   document.getElementById('ventasContent').classList.add('hidden');
-  const errores = [];
-  for (let i = 0; i < 2; i++) {
-    try { ventasApply(await ventasFetch()); return; }
-    catch(e){ errores.push('fetch ' + (i+1) + ': ' + (e.name === 'AbortError' ? 'tiempo agotado' : e.message)); }
-  }
-  try { ventasApply(await ventasJsonp()); return; }
-  catch(e){ errores.push(e.message); }
-  ventasShowError(errores.join(' | '));
+  try { ventasApply(await apiGet({ action: 'ventas' })); }
+  catch(e){ loading.innerHTML = loadErrorHtml('No se pudieron cargar las ventas.', e.message, 'loadVentas'); }
 }
 
 function ventasMonthLabel(key){
@@ -1380,17 +1378,12 @@ function saveVenta(){
     oCliente: v.cliente || '', oEmisor: v.emisor || '',
     oNBoleta: v.nBoleta || '', oFechaEmision: v.fechaEmision || ''
   }, nuevo));
-  const cb = 'cbv_' + Date.now();
-  const script = document.createElement('script');
   const fail = msg => {
     toast(msg || 'Error al guardar', 'error');
     btn.disabled = false;
     btn.textContent = 'Guardar cambios';
   };
-  window[cb] = function(data){
-    delete window[cb];
-    script.remove();
-    if (!data || !data.ok) return fail(data && data.error ? data.error : 'Error al guardar');
+  apiGet(params, 1).then(data => {
     const key = dmy => { const p = (dmy || '').split('/'); return p.length === 3 ? p[2] + '-' + p[1].padStart(2, '0') : ''; };
     Object.assign(v, nuevo, {
       valor: Number(valor) || 0, valorBruto: Number(valorBruto) || 0,
@@ -1404,37 +1397,23 @@ function saveVenta(){
     renderVentasSummary();
     if (typeof renderVentasSearch === 'function') renderVentasSearch();
     setTimeout(() => showOnly('ventas'), 600);
-  };
-  script.src = WEBAPP_URL + '?' + params.toString() + '&callback=' + cb + '&t=' + Date.now();
-  script.onerror = () => { delete window[cb]; fail('Sin conexión con el servidor'); };
-  document.head.appendChild(script);
+  }).catch(e => fail(e.message || 'Sin conexión con el servidor'));
 }
 
-function loadDashboard(){
-  document.getElementById('dashLoading').classList.remove('hidden');
+async function loadDashboard(){
+  const loading = document.getElementById('dashLoading');
+  loading.classList.remove('hidden');
+  loading.innerHTML = '<div class="spin"></div><div>Cargando gastos...</div>';
   document.getElementById('dashContent').classList.add('hidden');
-
-  const cb = 'cb_' + Date.now();
-  window[cb] = function(data){
-    delete window[cb];
-    document.head.removeChild(script);
-    if (!data || !data.ok) {
-      toast('Error al cargar datos', 'error');
-      document.getElementById('dashLoading').innerHTML =
-        '<div style="color:var(--red)">No se pudieron cargar los gastos.</div>';
-      return;
-    }
+  try {
+    const data = await apiGet({ action: 'list' });
     expenses = data.expenses || [];
     clientes = Array.from(new Set(expenses.map(e => (e.cliente || '').toUpperCase()).filter(Boolean))).sort();
     renderDashboard();
-  };
-  const script = document.createElement('script');
-  script.src = WEBAPP_URL + '?action=list&callback=' + cb + '&t=' + Date.now();
-  script.onerror = () => {
-    document.getElementById('dashLoading').innerHTML =
-      '<div style="color:var(--red)">No se pudieron cargar los gastos.</div>';
-  };
-  document.head.appendChild(script);
+  } catch(e) {
+    toast('Error al cargar datos', 'error');
+    loading.innerHTML = loadErrorHtml('No se pudieron cargar los gastos.', e.message, 'loadDashboard');
+  }
 }
 
 function renderDashboard(){
