@@ -508,7 +508,11 @@ input:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
       </div>
 
       <div class="chart-card">
-        <h3>Ventas por cliente</h3>
+        <h3 id="ventasChartTitle">Ventas emitidas por cliente</h3>
+        <div class="chips" id="ventasChartModeChips" style="padding-bottom:12px">
+          <button type="button" class="chip active" data-m="EMITIDAS" onclick="setVentasChartMode('EMITIDAS')">EMITIDAS</button>
+          <button type="button" class="chip" data-m="PAGADAS" onclick="setVentasChartMode('PAGADAS')">PAGADAS</button>
+        </div>
         <div id="ventasChartWrap" class="chart-wrap"></div>
       </div>
     </div>
@@ -651,6 +655,7 @@ let ventasData = [];
 let ventasSelectedMonths = new Set();
 let ventasYearMode = false; // true = filtra por todo el año en curso
 let ventasSelectedEmisores = new Set();
+let ventasChartMode = 'EMITIDAS'; // EMITIDAS (por fecha emisión) | PAGADAS (por fecha de pago)
 let currentVentasList = [];
 
 function showOnly(where){
@@ -1130,8 +1135,17 @@ function renderVentasSummary(){
   document.getElementById('ventasEmitidasTotal').textContent = fmt(totalEmitidas);
   document.getElementById('ventasPagadoTotal').textContent = fmt(totalPagado);
   document.getElementById('ventasPendienteTotal').textContent = fmt(totalPendiente);
-  renderVentasChart(list);
+  renderVentasChart(ventasChartMode === 'PAGADAS' ? pagadasList : list);
   renderVentasSearch();
+}
+
+function setVentasChartMode(mode){
+  ventasChartMode = mode;
+  document.querySelectorAll('#ventasChartModeChips .chip').forEach(b =>
+    b.classList.toggle('active', b.dataset.m === mode));
+  document.getElementById('ventasChartTitle').textContent =
+    mode === 'PAGADAS' ? 'Ventas pagadas por cliente' : 'Ventas emitidas por cliente';
+  renderVentasChart(mode === 'PAGADAS' ? ventasFilteredPagadasList() : ventasFilteredList());
 }
 
 function renderVentasSearch(){
@@ -1156,7 +1170,7 @@ function renderVentasSearch(){
   const entries = Object.entries(byClient).sort((a, b) => b[1].total - a[1].total);
   cont.innerHTML = entries.map(([name, d]) =>
     '<button type="button" class="client-row" onclick="openVentasClienteDetail(\'' +
-      name.replace(/'/g, "\\'") + '\')">' +
+      name.replace(/'/g, "\\'") + '\', \'EMITIDAS\')">' +
       '<div><div class="name">' + escapeHtml(name) + '</div>' +
       '<div class="count">' + d.count + ' boleta' + (d.count === 1 ? '' : 's') +
       (d.pendiente > 0 ? ' · <span style="color:var(--red)">pendiente ' + fmt(d.pendiente) + '</span>' : '') +
@@ -1169,7 +1183,7 @@ function renderVentasSearch(){
 function renderVentasChart(list){
   const wrap = document.getElementById('ventasChartWrap');
   if (list.length === 0) {
-    wrap.innerHTML = '<div class="empty">Sin ventas en este período</div>';
+    wrap.innerHTML = '<div class="empty">' + (ventasChartMode === 'PAGADAS' ? 'Sin ventas pagadas' : 'Sin ventas emitidas') + ' en este período</div>';
     return;
   }
   const byCliente = {};
@@ -1286,9 +1300,11 @@ function renderPendClienteChips(base, title, sel){
   });
 }
 
-function openVentasClienteDetail(cliente){
-  const list = ventasFilteredList().filter(v => (v.cliente || 'SIN CLIENTE') === cliente);
-  const title = cliente + ' · ' + ventasMonthsLabel();
+function openVentasClienteDetail(cliente, modo){
+  const pag = (modo || ventasChartMode) === 'PAGADAS';
+  const list = (pag ? ventasFilteredPagadasList() : ventasFilteredList())
+    .filter(v => (v.cliente || 'SIN CLIENTE') === cliente);
+  const title = cliente + ' · ' + (pag ? 'Pagadas · ' : '') + ventasMonthsLabel();
   renderVentasList(list, title);
   openSubScreen('detailScreen', 'ventas');
 }
