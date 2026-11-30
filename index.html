@@ -953,36 +953,74 @@ function openReemboRecordDetail(idx){
 // ============ VENTAS ============
 const VENTAS_PALETTE = ['#eab308','#3b82f6','#22c55e','#ef4444','#a855f7','#06b6d4','#f97316','#ec4899','#84cc16','#64748b'];
 
-function loadVentas(){
-  document.getElementById('ventasLoading').classList.remove('hidden');
-  document.getElementById('ventasContent').classList.add('hidden');
+function ventasShowError(msg){
+  document.getElementById('ventasLoading').innerHTML =
+    '<div style="color:var(--red)">No se pudieron cargar las ventas.</div>' +
+    '<div style="color:var(--muted,#94a3b8);font-size:12px;margin-top:8px;word-break:break-word">' + String(msg||'').replace(/</g,'&lt;') + '</div>' +
+    '<button class="chip active" style="margin-top:14px" onclick="loadVentas()">Reintentar</button>';
+}
 
-  const cb = 'cbv_' + Date.now();
-  window[cb] = function(data){
-    delete window[cb];
-    document.head.removeChild(script);
-    if (!data || !data.ok) {
-      document.getElementById('ventasLoading').innerHTML =
-        '<div style="color:var(--red)">No se pudieron cargar las ventas.</div>';
-      return;
-    }
-    ventasData = data.ventas || [];
-    ventasSelectedMonths = new Set();
-    ventasYearMode = false;
-    ventasSelectedEmisores = new Set();
-    document.getElementById('ventasLoading').classList.add('hidden');
-    document.getElementById('ventasContent').classList.remove('hidden');
-    renderVentasEmisorChips();
-    renderVentasChips();
-    renderVentasSummary();
-  };
-  const script = document.createElement('script');
-  script.src = WEBAPP_URL + '?action=ventas&callback=' + cb + '&t=' + Date.now();
-  script.onerror = () => {
-    document.getElementById('ventasLoading').innerHTML =
-      '<div style="color:var(--red)">No se pudieron cargar las ventas.</div>';
-  };
-  document.head.appendChild(script);
+function ventasApply(data){
+  ventasData = data.ventas || [];
+  ventasSelectedMonths = new Set();
+  ventasYearMode = false;
+  ventasSelectedEmisores = new Set();
+  document.getElementById('ventasLoading').classList.add('hidden');
+  document.getElementById('ventasContent').classList.remove('hidden');
+  renderVentasEmisorChips();
+  renderVentasChips();
+  renderVentasSummary();
+}
+
+// Carga por fetch SIN cookies (evita conflictos con la sesión Google del teléfono)
+async function ventasFetch(){
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), 45000);
+  try {
+    const r = await fetch(WEBAPP_URL + '?action=ventas&t=' + Date.now(),
+      { credentials: 'omit', redirect: 'follow', cache: 'no-store', signal: ctrl.signal });
+    const txt = await r.text();
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const m = txt.match(/^[\w$]+\(([\s\S]*)\);?\s*$/);
+    let data;
+    try { data = JSON.parse(m ? m[1] : txt); }
+    catch(e){ throw new Error('Respuesta no válida: ' + txt.slice(0, 120)); }
+    if (!data || !data.ok) throw new Error((data && data.error) || 'Respuesta sin datos');
+    return data;
+  } finally { clearTimeout(to); }
+}
+
+// Respaldo: método anterior (JSONP)
+function ventasJsonp(){
+  return new Promise((resolve, reject) => {
+    const cb = 'cbv_' + Date.now();
+    const script = document.createElement('script');
+    const to = setTimeout(() => { cleanup(); reject(new Error('Tiempo agotado (JSONP)')); }, 45000);
+    function cleanup(){ clearTimeout(to); delete window[cb]; if (script.parentNode) script.parentNode.removeChild(script); }
+    window[cb] = function(data){
+      cleanup();
+      if (!data || !data.ok) reject(new Error((data && data.error) || 'Respuesta sin datos (JSONP)'));
+      else resolve(data);
+    };
+    script.onerror = () => { cleanup(); reject(new Error('Error de red (JSONP)')); };
+    script.src = WEBAPP_URL + '?action=ventas&callback=' + cb + '&t=' + Date.now();
+    document.head.appendChild(script);
+  });
+}
+
+async function loadVentas(){
+  const loading = document.getElementById('ventasLoading');
+  loading.classList.remove('hidden');
+  loading.innerHTML = '<div class="spin"></div><div>Cargando ventas...</div>';
+  document.getElementById('ventasContent').classList.add('hidden');
+  const errores = [];
+  for (let i = 0; i < 2; i++) {
+    try { ventasApply(await ventasFetch()); return; }
+    catch(e){ errores.push('fetch ' + (i+1) + ': ' + (e.name === 'AbortError' ? 'tiempo agotado' : e.message)); }
+  }
+  try { ventasApply(await ventasJsonp()); return; }
+  catch(e){ errores.push(e.message); }
+  ventasShowError(errores.join(' | '));
 }
 
 function ventasMonthLabel(key){
